@@ -4,7 +4,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.ServiceConnection;
 import android.os.IBinder;
-import android.os.SystemClock;
 import android.util.Log;
 import app.lawnchair.FeedBridge;
 
@@ -12,32 +11,21 @@ public class BaseClientService implements ServiceConnection {
     private boolean mConnected;
     private final Context mContext;
     private final int mFlags;
-    // Re-evaluated on every connect: right after boot the feed provider may not be
-    // resolvable yet, which used to pin the client to the wrong connection type.
-    private ServiceConnection mBridge;
-    private boolean mUsesBridge;
-    private long mLastConnectAttempt;
+    private final ServiceConnection mBridge;
 
     BaseClientService(Context context, int flags) {
         mContext = context;
         mFlags = flags;
+        mBridge = FeedBridge.useBridge(context)
+                ? new LauncherClientBridge(this, flags)
+                : this;
     }
 
     public final boolean connect() {
         if (!mConnected) {
-            boolean useBridge = FeedBridge.useBridge(mContext);
-            if (mBridge == null || useBridge != mUsesBridge) {
-                mUsesBridge = useBridge;
-                mBridge = useBridge ? new LauncherClientBridge(this, mFlags) : this;
-            }
-            mLastConnectAttempt = SystemClock.elapsedRealtime();
             try {
-                mConnected = mContext.bindService(LauncherClient.getIntent(mContext, useBridge),
-                        mBridge, mFlags);
-                if (!mConnected) {
-                    // A failed bindService still has to be released.
-                    safeUnbind();
-                }
+                mConnected = mContext.bindService(LauncherClient.getIntent(mContext,
+                        FeedBridge.useBridge(mContext)), mBridge, mFlags);
             } catch (Throwable e) {
                 Log.e("LauncherClient", "Unable to connect to overlay service", e);
             }
@@ -47,41 +35,9 @@ public class BaseClientService implements ServiceConnection {
 
     public final void disconnect() {
         if (mConnected) {
-            safeUnbind();
+            mContext.unbindService(mBridge);
             mConnected = false;
         }
-    }
-
-    public final boolean isBound() {
-        return mConnected;
-    }
-
-    public final long getLastConnectAttempt() {
-        return mLastConnectAttempt;
-    }
-
-    private void safeUnbind() {
-        try {
-            mContext.unbindService(mBridge);
-        } catch (IllegalArgumentException ignored) {
-            // not bound
-        }
-    }
-
-    /** The binding can never deliver a service again (provider updated, crashed, killed). */
-    @Override
-    public void onBindingDied(ComponentName name) {
-        disconnect();
-        onConnectionLost();
-    }
-
-    @Override
-    public void onNullBinding(ComponentName name) {
-        disconnect();
-        onConnectionLost();
-    }
-
-    protected void onConnectionLost() {
     }
 
     @Override

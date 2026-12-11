@@ -16,7 +16,6 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.Process;
 import android.os.RemoteException;
-import android.os.SystemClock;
 import android.util.Log;
 import android.view.Window;
 import android.view.WindowManager;
@@ -54,13 +53,6 @@ public class LauncherClient {
 
     public boolean mDestroyed = false;
     private Bundle mLayoutBundle;
-
-    private static final long RECONNECT_DELAY_MS = 1000;
-    private static final long PENDING_BIND_GRACE_MS = 3000;
-    private static final int MAX_PENDING_RETRIES = 3;
-    private final Handler mReconnectHandler = new Handler(Looper.getMainLooper());
-    private final Runnable mEnsureConnected = this::ensureConnected;
-    private int mPendingRetries = 0;
 
     public static class OverlayCallback extends ILauncherOverlayCallback.Stub implements Callback {
         public LauncherClient mClient;
@@ -176,7 +168,6 @@ public class LauncherClient {
 
     public final void onResume() {
         if (!mDestroyed) {
-            ensureConnected();
             mActivityState |= 2;
             if (mOverlay != null && mLayoutParams != null) {
                 try {
@@ -239,7 +230,6 @@ public class LauncherClient {
 
     public void onDestroy() {
         mDestroyed = true;
-        mReconnectHandler.removeCallbacksAndMessages(null);
         try {
             mActivity.unregisterReceiver(googleInstallListener);
         } catch (Exception ignored) {
@@ -259,51 +249,6 @@ public class LauncherClient {
         if (!mDestroyed && (!mLauncherService.connect() || !mBaseService.connect())) {
             mActivity.runOnUiThread(() -> setServiceState(0));
         }
-    }
-
-    void scheduleReconnect() {
-        if (mDestroyed) return;
-        mReconnectHandler.removeCallbacks(mEnsureConnected);
-        mReconnectHandler.postDelayed(mEnsureConnected, RECONNECT_DELAY_MS);
-    }
-
-    private static boolean isAlive(ILauncherOverlay overlay) {
-        return overlay != null && overlay.asBinder().isBinderAlive();
-    }
-
-    /**
-     * Self-heals the feed connection: the overlay binder can be dead (provider restarted or
-     * updated, launcher recreated with a stale binder) or a bind can silently never complete
-     * after boot. Previously only a force stop of Lawnchair recovered from that.
-     */
-    private void ensureConnected() {
-        // only while the launcher is started and the feed is enabled
-        if (mDestroyed || (mActivityState & 1) == 0 || (mFlags & 1) == 0) return;
-        if (isAlive(mOverlay)) {
-            mPendingRetries = 0;
-            return;
-        }
-        ILauncherOverlay serviceOverlay = mLauncherService.mOverlay;
-        if (isAlive(serviceOverlay)) {
-            mPendingRetries = 0;
-            setOverlay(serviceOverlay);
-            return;
-        }
-        boolean bindPending = mLauncherService.isBound()
-                && SystemClock.elapsedRealtime() - mLauncherService.getLastConnectAttempt()
-                < PENDING_BIND_GRACE_MS;
-        if (bindPending && mPendingRetries < MAX_PENDING_RETRIES) {
-            mPendingRetries++;
-            mReconnectHandler.removeCallbacks(mEnsureConnected);
-            mReconnectHandler.postDelayed(mEnsureConnected, PENDING_BIND_GRACE_MS);
-            return;
-        }
-        mPendingRetries = 0;
-        mOverlay = null;
-        mBaseService.disconnect();
-        mLauncherService.disconnect();
-        LauncherClient.loadApiVersion(mActivity);
-        connect();
     }
 
     public void reconnect() {
@@ -459,10 +404,6 @@ public class LauncherClient {
 
     final void setOverlay(ILauncherOverlay overlay) {
         mOverlay = overlay;
-        if (overlay != null) {
-            mPendingRetries = 0;
-            mReconnectHandler.removeCallbacks(mEnsureConnected);
-        }
         if (mOverlay == null) {
             setServiceState(0);
         } else if (mLayoutParams != null) {

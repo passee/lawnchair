@@ -46,16 +46,4 @@ public class LauncherClientBridge extends IBridgeCallback.Stub implements Servic
             mConnectionName = null;
         }
     }
-
-    @Override
-    public void onBindingDied(ComponentName name) {
-        mConnectionName = null;
-        mClientService.onBindingDied(name);
-    }
-
-    @Override
-    public void onNullBinding(ComponentName name) {
-        mConnectionName = null;
-        mClientService.onNullBinding(name);
-    }
 }
