@@ -79,13 +79,12 @@ object SearchUtils {
  * Puts the best title matches first so that the result limit doesn't cut off e.g.
  * "Home Assistant" in favour of "Govee Home" when searching for "home".
  */
-fun <T> Sequence<T>.sortedByTitleMatch(query: String, title: (T) -> String): Sequence<T> =
-    sortedWith(
-        compareBy(
-            { SearchUtils.matchTier(title(it), query) },
-            { title(it).length },
-        ),
-    )
+fun <T> Sequence<T>.sortedByTitleMatch(query: String, title: (T) -> String): Sequence<T> = sortedWith(
+    compareBy(
+        { SearchUtils.matchTier(title(it), query) },
+        { title(it).length },
+    ),
+)
 
 fun Sequence<AppInfo>.filterHiddenApps(
     query: String,

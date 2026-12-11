@@ -166,8 +166,9 @@ class SearchBarStateHandler(private val launcher: LawnchairLauncher) : StateMana
                 return@post
             }
             editText.requestFocus()
-            if (Utilities.ATLEAST_R) {
-                WindowCompat.getInsetsController(launcher.window, editText)
+            val window = launcher.window
+            if (Utilities.ATLEAST_R && window != null) {
+                WindowCompat.getInsetsController(window, editText)
                     .show(WindowInsetsCompat.Type.ime())
             } else {
                 editText.showKeyboard()
