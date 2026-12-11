@@ -18,6 +18,7 @@ import android.content.pm.ComponentInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageItemInfo
 import android.content.res.Resources
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.UserHandle
@@ -98,11 +99,6 @@ class LawnchairIconProvider @Inject constructor(
             return overrideItem.toIconEntry()
         }
 
-        // if forced monochrome is enabled, fallback to launcher3 behavior
-        if (prefs.forceIconMonochrome.get()) {
-            return null
-        }
-
         val iconPack = iconPack ?: return null
         // then look for dynamic calendar
         val calendarEntry = iconPack.getCalendar(componentName)
@@ -161,11 +157,28 @@ class LawnchairIconProvider @Inject constructor(
         val iconPackIcon = iconPackEntry?.let { iconPackProvider.getDrawable(it, iconDpi, user) }
         val baseIcon = iconPackIcon ?: super.getIcon(info, appInfo, iconDpi)
 
-        if (!themedIconsEnabled || iconEntry == null) {
+        if (!themedIconsEnabled) {
             return baseIcon
         }
 
+        if (iconEntry == null) {
+            // App isn't covered by the main icon pack: still let the themed icon source win
+            // over the app's own monochrome layer.
+            return applyThemedSourceMonochrome(packageName, baseIcon) ?: baseIcon
+        }
+
         return resolveThemedIcon(packageName, componentName, iconEntry, iconDpi) ?: baseIcon
+    }
+
+    /**
+     * Replaces the monochrome layer of [icon] with the one from the selected themed icon
+     * source, so Launcher3's own theming (home/drawer, light/dark) renders the pack's version.
+     */
+    private fun applyThemedSourceMonochrome(packageName: String, icon: Drawable): Drawable? {
+        if (packageName == mClock?.packageName || packageName == mCalendar?.packageName) return null
+        val aid = icon as? AdaptiveIconDrawable ?: return null
+        val mono = getThemeDataForPackage(packageName)?.loadPaddedDrawable() ?: return null
+        return CustomAdaptiveIconDrawable(aid.background, aid.foreground, mono)
     }
 
     private fun resolveThemedIcon(
@@ -205,13 +218,14 @@ class LawnchairIconProvider @Inject constructor(
                 // monochrome icon (restores pre-#7397 "Themed icon source" priority)
                 // Clock/calendar theme entries can be arrays rather than drawables, so
                 // loadPaddedDrawable() may return null and we fall through to native.
-                val packThemed = getThemeDataForPackage(packageName)?.loadPaddedDrawable()
-                val foreground = packThemed
+                val packTheme = getThemeDataForPackage(packageName)
+                val foreground = packTheme?.loadPaddedDrawable()
                     ?: componentName?.let { ThemedIconCompat.getThemedIcon(context, it) }
                 foreground?.let {
                     CustomAdaptiveIconDrawable(
                         themedColors[0].toDrawable(),
                         it.apply { setTint(themedColors[1]) },
+                        packTheme?.loadPaddedDrawable(),
                     )
                 }
             }
@@ -236,9 +250,8 @@ class LawnchairIconProvider @Inject constructor(
     }
 
     override fun getThemeDataForPackage(packageName: String?): ThemeData? {
-        if (prefs.forceIconMonochrome.get()) {
-            return null
-        }
+        // "Enforce themed icons" only affects apps without any themed icon; it must not
+        // disable the icon pack or the themed icon source.
         return themeMap[packageName]
     }
 

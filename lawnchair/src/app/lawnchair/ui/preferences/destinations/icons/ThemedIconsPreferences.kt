@@ -144,7 +144,7 @@ fun ThemedIconsPreferences(
 
         ExpandAndShrink(currentState != ThemedIconsState.Off) {
             PreferenceGroup(heading = stringResource(id = R.string.settings)) {
-                val fallbackEnabled = !forceMonochromeAdapter.state.value
+                val fallbackEnabled = true
                 ListPreference(
                     adapter = themedIconPackAdapter,
                     entries = themedIconPackEntries,
