@@ -3,6 +3,7 @@ package app.lawnchair
 import android.os.CancellationSignal
 import android.view.WindowInsets
 import android.view.animation.Interpolator
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import app.lawnchair.preferences2.PreferenceManager2
@@ -30,7 +31,7 @@ class SearchBarStateHandler(private val launcher: LawnchairLauncher) : StateMana
 
     override fun setState(state: LauncherState) {
         if (launcher.isInState(LauncherState.NORMAL) && state == LauncherState.ALL_APPS && autoShowKeyboard) {
-            showKeyboard()
+            ensureKeyboardShown()
         }
     }
 
@@ -67,14 +68,19 @@ class SearchBarStateHandler(private val launcher: LawnchairLauncher) : StateMana
                     forEndCallback(
                         Runnable {
                             handler.onAnimationEnd()
-                            cancellationSignal.cancel()
+                            // Only drop the request if the controller is settled; cancelling a
+                            // still-pending request is what made the keyboard never appear.
+                            if (handler.isControlled) cancellationSignal.cancel()
                         },
                     ),
                 )
+                // The IME animation request is asynchronous and can be dropped (IME not bound
+                // yet, window focus changing). Make sure the keyboard is up once we're there.
+                animation.addListener(forSuccessCallback { ensureKeyboardShown() })
             } else {
                 animation.addListener(
                     forSuccessCallback {
-                        showKeyboard()
+                        ensureKeyboardShown()
                     },
                 )
             }
@@ -144,8 +150,28 @@ class SearchBarStateHandler(private val launcher: LawnchairLauncher) : StateMana
         }
     }
 
-    private fun showKeyboard() {
+    private fun isImeVisible(): Boolean {
+        val insets = launcher.rootView.rootWindowInsets ?: return false
+        return WindowInsetsCompat.toWindowInsetsCompat(insets).isVisible(WindowInsetsCompat.Type.ime())
+    }
+
+    /**
+     * Shows the keyboard for the drawer search field once focus and layout have settled.
+     * Uses the window insets controller, which also works while the IME is still binding.
+     */
+    private fun ensureKeyboardShown() {
         val editText = launcher.appsView.searchUiManager.editText ?: return
-        editText.showKeyboard()
+        editText.post {
+            if (!autoShowKeyboard || !launcher.isInState(LauncherState.ALL_APPS) || isImeVisible()) {
+                return@post
+            }
+            editText.requestFocus()
+            if (Utilities.ATLEAST_R) {
+                WindowCompat.getInsetsController(launcher.window, editText)
+                    .show(WindowInsetsCompat.Type.ime())
+            } else {
+                editText.showKeyboard()
+            }
+        }
     }
 }

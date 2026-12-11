@@ -12,8 +12,15 @@ class SearchBarShowInsetsHandler(private val shiftRange: Float) : WindowInsetsAn
 
     val progress = AnimatedFloat(this::updateInsets)
     private var animationController: WindowInsetsAnimationController? = null
+    private var endedShown: Boolean? = null
 
     override fun onReady(controller: WindowInsetsAnimationController, types: Int) {
+        // The IME controller can become ready after the drawer animation already ended.
+        // Settle it right away instead of leaving the keyboard half shown or hidden.
+        endedShown?.let {
+            controller.finish(it)
+            return
+        }
         animationController = controller
     }
 
@@ -38,7 +45,12 @@ class SearchBarShowInsetsHandler(private val shiftRange: Float) : WindowInsetsAn
         )
     }
 
+    /** Whether the IME controller was ready, i.e. whether the keyboard was really animated. */
+    val isControlled get() = animationController != null
+
     fun onAnimationEnd() {
-        animationController?.finish(progress.value >= 0.5f)
+        val shown = progress.value >= 0.5f
+        endedShown = shown
+        animationController?.finish(shown)
     }
 }
