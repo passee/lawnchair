@@ -5,6 +5,7 @@ import app.lawnchair.preferences2.PreferenceManager2
 import app.lawnchair.preferences2.firstCached
 import app.lawnchair.search.algorithms.engine.SearchResult
 import app.lawnchair.search.algorithms.filterHiddenApps
+import app.lawnchair.search.algorithms.sortedByTitleMatch
 import com.android.launcher3.model.AllAppsList
 import com.android.launcher3.model.data.AppInfo
 import com.android.launcher3.search.StringMatcherUtility
@@ -40,6 +41,7 @@ object AppSearchProvider {
         return apps.asSequence()
             .filter { StringMatcherUtility.matches(query, stripDiacritics(it.title.toString()), matcher) }
             .filterHiddenApps(query, hiddenApps, hiddenAppsInSearch)
+            .sortedByTitleMatch(query) { stripDiacritics(it.title.toString()) }
             .take(maxResultsCount)
             .toList()
     }

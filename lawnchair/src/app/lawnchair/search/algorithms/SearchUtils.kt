@@ -21,6 +21,7 @@ object SearchUtils {
         return apps.asSequence()
             .filter { StringMatcherUtility.matches(queryTextLower, it.title.toString(), matcher) }
             .filterHiddenApps(queryTextLower, hiddenApps, hiddenAppsInSearch)
+            .sortedByTitleMatch(queryTextLower) { it.title.toString() }
             .take(maxResultsCount)
             .toList()
     }
@@ -33,14 +34,38 @@ object SearchUtils {
         val matches = FuzzySearch.extractSorted(
             queryTextLower,
             filteredApps,
-            { it.sectionName + it.title },
+            { it.title.toString() },
             WeightedRatio(),
             65,
         )
 
-        return matches.take(maxResultsCount)
+        return matches
+            .sortedWith(
+                compareBy(
+                    { matchTier(it.referent.title.toString(), queryTextLower) },
+                    { -it.score },
+                ),
+            )
+            .take(maxResultsCount)
             .map { it.referent }
     }
+
+    /**
+     * Ranks how well [title] matches [query]: 0 exact, 1 title starts with the query,
+     * 2 a word starts with the query, 3 anything else. Lower is better.
+     */
+    fun matchTier(title: String, query: String): Int {
+        val t = title.lowercase(Locale.getDefault()).trim()
+        val q = query.lowercase(Locale.getDefault()).trim()
+        return when {
+            t == q -> 0
+            t.startsWith(q) -> 1
+            t.split(WORD_SEPARATORS).any { it.startsWith(q) } -> 2
+            else -> 3
+        }
+    }
+
+    private val WORD_SEPARATORS = Regex("[\\s\\-_.:]+")
 
     fun getShortcuts(app: AppInfo, context: Context): List<ShortcutInfo> {
         val shortcuts = ShortcutRequest(context.launcher, app.user)
@@ -49,6 +74,18 @@ object SearchUtils {
         return PopupPopulator.sortAndFilterShortcuts(shortcuts)
     }
 }
+
+/**
+ * Puts the best title matches first so that the result limit doesn't cut off e.g.
+ * "Home Assistant" in favour of "Govee Home" when searching for "home".
+ */
+fun <T> Sequence<T>.sortedByTitleMatch(query: String, title: (T) -> String): Sequence<T> =
+    sortedWith(
+        compareBy(
+            { SearchUtils.matchTier(title(it), query) },
+            { title(it).length },
+        ),
+    )
 
 fun Sequence<AppInfo>.filterHiddenApps(
     query: String,
