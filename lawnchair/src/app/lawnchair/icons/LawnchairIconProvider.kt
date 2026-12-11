@@ -201,23 +201,18 @@ class LawnchairIconProvider @Inject constructor(
             }
 
             else -> {
-                // regular icon
-                val nativeThemed = componentName?.let { ThemedIconCompat.getThemedIcon(context, it) }
-                if (nativeThemed != null) {
+                // regular icon: prefer the selected themed icon pack, then the app's own
+                // monochrome icon (restores pre-#7397 "Themed icon source" priority)
+                // Clock/calendar theme entries can be arrays rather than drawables, so
+                // loadPaddedDrawable() may return null and we fall through to native.
+                val packThemed = getThemeDataForPackage(packageName)?.loadPaddedDrawable()
+                val foreground = packThemed
+                    ?: componentName?.let { ThemedIconCompat.getThemedIcon(context, it) }
+                foreground?.let {
                     CustomAdaptiveIconDrawable(
                         themedColors[0].toDrawable(),
-                        nativeThemed.apply { setTint(themedColors[1]) },
+                        it.apply { setTint(themedColors[1]) },
                     )
-                } else {
-                    val themeData = getThemeDataForPackage(packageName)
-                    // Clock/calendar theme entries can be arrays rather than drawables.
-                    // Return null so the caller can use the icon-pack or system fallback.
-                    themeData?.loadPaddedDrawable()?.let { foreground ->
-                        CustomAdaptiveIconDrawable(
-                            themedColors[0].toDrawable(),
-                            foreground.apply { setTint(themedColors[1]) },
-                        )
-                    }
                 }
             }
         }
