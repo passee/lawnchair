@@ -18,6 +18,7 @@ package app.lawnchair
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE
 import android.content.pm.ApplicationInfo.FLAG_SYSTEM
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -35,9 +36,7 @@ import com.kieronquinn.app.smartspacer.sdk.SmartspacerConstants
 
 class FeedBridge(private val context: Context) {
 
-    // Debuggable builds (e.g. self-built forks) still prefer an installed feed bridge such as
-    // Lawnfeed; without one they keep connecting to the Google app directly.
-    private val shouldUseFeed = context.applicationInfo.flags and FLAG_SYSTEM == 0
+    private val shouldUseFeed = context.applicationInfo.flags and (FLAG_DEBUGGABLE or FLAG_SYSTEM) == 0
     private val prefs by lazy { PreferenceManager.getInstance(context) }
     private val bridgePackages by lazy {
         listOf(
