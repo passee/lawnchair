@@ -41,6 +41,15 @@ public class LauncherClientService extends BaseClientService {
         cleanUp();
     }
 
+    @Override
+    protected void onConnectionLost() {
+        setClient(null);
+        LauncherClient client = getClient();
+        if (client != null) {
+            client.scheduleReconnect();
+        }
+    }
+
     private void cleanUp() {
         if (mStopped && mOverlay == null) {
             disconnect();
