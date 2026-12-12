@@ -3,13 +3,13 @@ package app.lawnchair.nexuslauncher
 import android.app.Activity
 import android.app.ActivityOptions
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
-import android.content.Context
-import android.content.pm.ApplicationInfo
-import android.os.Bundle
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import app.lawnchair.FeedBridge
