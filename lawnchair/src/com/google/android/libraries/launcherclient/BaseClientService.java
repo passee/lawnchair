@@ -75,10 +75,10 @@ public class BaseClientService implements ServiceConnection {
         onConnectionLost();
     }
 
+    /** The service refused us (returned no binder): release it, but don't retry in a loop. */
     @Override
     public void onNullBinding(ComponentName name) {
         disconnect();
-        onConnectionLost();
     }
 
     protected void onConnectionLost() {

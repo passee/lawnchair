@@ -1,6 +1,12 @@
 package app.lawnchair.nexuslauncher
 
 import android.app.Activity
+import android.app.ActivityOptions
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.util.Log
+import android.widget.Toast
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
@@ -38,10 +44,22 @@ class OverlayCallbackImpl(private val mLauncher: LawnchairLauncher) :
     private var mWasOverlayAttached = false
     private var mFlags = 0
 
+    // Fallback for Google app 17.83+: the DrawerOverlayService rejects third-party launchers,
+    // but Discover is still reachable through MinusOneActivity (needs SYSTEM_APPLICATION_OVERLAY).
+    private var feedEnabled = false
+    private var realOverlayAttached = false
+    private var fallbackEnabled = false
+    private var fallbackDistance = 0f
+    private var fallbackVelocity = 0f
+    private var deniedHintShown = false
+
     // Declared before init: it is registered there.
     private val lifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) = mClient.onStart()
-        override fun onResume(owner: LifecycleOwner) = mClient.onResume()
+        override fun onResume(owner: LifecycleOwner) {
+            mClient.onResume()
+            updateOverlayTarget()
+        }
         override fun onPause(owner: LifecycleOwner) = mClient.onPause()
         override fun onStop(owner: LifecycleOwner) = mClient.onStop()
         override fun onDestroy(owner: LifecycleOwner) {
@@ -52,6 +70,7 @@ class OverlayCallbackImpl(private val mLauncher: LawnchairLauncher) :
     init {
         val prefs = PreferenceManager2.getInstance(mLauncher)
         val enableFeed = prefs.enableFeed.firstCached()
+        feedEnabled = enableFeed
         mClient = LauncherClient(
             mLauncher,
             this,
@@ -69,8 +88,52 @@ class OverlayCallbackImpl(private val mLauncher: LawnchairLauncher) :
     }
 
     fun setEnableFeed(enable: Boolean) {
+        feedEnabled = enable
         mClient.setEnableFeed(enable)
         reconnect()
+        updateOverlayTarget()
+    }
+
+    private fun minusOneIntent() = Intent()
+        .setComponent(ComponentName(GSA_PACKAGE, MINUS_ONE_ACTIVITY))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    private fun canUseMinusOneActivity(): Boolean {
+        if (mLauncher.checkSelfPermission(PERMISSION_SYSTEM_APPLICATION_OVERLAY) != PackageManager.PERMISSION_GRANTED) {
+            return false
+        }
+        return try {
+            mLauncher.packageManager.resolveActivity(minusOneIntent(), 0) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Hooks the swipe-right gesture to the real overlay, the Discover fallback, or nothing. */
+    private fun updateOverlayTarget() {
+        val fallback = feedEnabled && !realOverlayAttached && canUseMinusOneActivity()
+        if (fallback == fallbackEnabled) return
+        fallbackEnabled = fallback
+        if (!realOverlayAttached) {
+            mLauncher.setLauncherOverlay(if (fallback) this else null)
+        }
+    }
+
+    private fun openMinusOne() {
+        try {
+            val options = ActivityOptions.makeCustomAnimation(mLauncher, android.R.anim.slide_in_left, 0)
+            mLauncher.startActivity(minusOneIntent(), options.toBundle())
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to open Discover via MinusOneActivity", e)
+            if (!deniedHintShown) {
+                deniedHintShown = true
+                Toast.makeText(
+                    mLauncher,
+                    "Discover blocked: adb shell appops set ${mLauncher.packageName} SYSTEM_APPLICATION_OVERLAY allow",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
     }
 
     override fun onDeviceProvideChanged() {
@@ -86,7 +149,11 @@ class OverlayCallbackImpl(private val mLauncher: LawnchairLauncher) :
     }
 
     override fun openOverlay() {
-        mClient.showOverlay(true)
+        if (!realOverlayAttached && fallbackEnabled) {
+            openMinusOne()
+        } else {
+            mClient.showOverlay(true)
+        }
     }
 
     override fun hideOverlay(animate: Boolean) {
@@ -132,20 +199,44 @@ class OverlayCallbackImpl(private val mLauncher: LawnchairLauncher) :
     override fun onServiceStateChanged(overlayAttached: Boolean) {
         if (overlayAttached != mWasOverlayAttached) {
             mWasOverlayAttached = overlayAttached
-            mLauncher.setLauncherOverlay(if (overlayAttached) this else null)
+            realOverlayAttached = overlayAttached
+            fallbackEnabled = !overlayAttached && feedEnabled && canUseMinusOneActivity()
+            mLauncher.setLauncherOverlay(if (overlayAttached || fallbackEnabled) this else null)
         }
     }
 
     override fun onScrollInteractionBegin() {
-        mClient.startScroll()
+        if (realOverlayAttached) {
+            mClient.startScroll()
+        } else {
+            fallbackDistance = 0f
+            fallbackVelocity = 0f
+        }
     }
 
     override fun onScrollInteractionEnd() {
-        mClient.endScroll()
+        if (realOverlayAttached) {
+            mClient.endScroll()
+        } else if (fallbackEnabled) {
+            val flung = fallbackDistance > FALLBACK_MIN_FLING_DISTANCE &&
+                kotlin.math.abs(fallbackVelocity) > FALLBACK_MIN_FLING_VELOCITY
+            if (fallbackDistance > FALLBACK_OPEN_DISTANCE || flung) {
+                openMinusOne()
+            }
+            fallbackDistance = 0f
+        }
     }
 
     override fun onScrollChange(progress: Float, rtl: Boolean) {
-        mClient.setScroll(progress)
+        if (realOverlayAttached) {
+            mClient.setScroll(progress)
+        } else {
+            fallbackDistance = progress
+        }
+    }
+
+    override fun onFlingVelocity(velocity: Float) {
+        fallbackVelocity = velocity
     }
 
     override fun setOverlayCallbacks(callbacks: LauncherOverlayCallbacks?) {
@@ -163,6 +254,15 @@ class OverlayCallbackImpl(private val mLauncher: LawnchairLauncher) :
 
     companion object {
         private const val PREF_PERSIST_FLAGS = "pref_persistent_flags"
+        private const val TAG = "OverlayCallbackImpl"
+        private const val GSA_PACKAGE = "com.google.android.googlequicksearchbox"
+        private const val MINUS_ONE_ACTIVITY =
+            "com.google.android.apps.search.googleapp.launcher.minusone.activity.MinusOneActivity"
+        private const val PERMISSION_SYSTEM_APPLICATION_OVERLAY =
+            "android.permission.SYSTEM_APPLICATION_OVERLAY"
+        private const val FALLBACK_OPEN_DISTANCE = 0.12f
+        private const val FALLBACK_MIN_FLING_DISTANCE = 0.02f
+        private const val FALLBACK_MIN_FLING_VELOCITY = 800f
 
         fun minusOneAvailable(context: Context): Boolean {
             return FeedBridge.useBridge(context) ||
