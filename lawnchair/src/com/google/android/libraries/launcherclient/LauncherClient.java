@@ -310,7 +310,9 @@ public class LauncherClient {
         mBaseService.disconnect();
         mLauncherService.disconnect();
         LauncherClient.loadApiVersion(mActivity);
-        if ((mActivityState & 2) != 0) {
+        // Reconnect as soon as the activity is started. Requiring "resumed" dropped the
+        // connection for good when this ran during startup (e.g. setEnableFeed in onCreate).
+        if ((mActivityState & 1) != 0) {
             connect();
         }
     }

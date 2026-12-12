@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import app.lawnchair.FeedBridge
 import app.lawnchair.LawnchairLauncher
 import app.lawnchair.preferences2.PreferenceManager2
@@ -36,6 +38,17 @@ class OverlayCallbackImpl(private val mLauncher: LawnchairLauncher) :
     private var mWasOverlayAttached = false
     private var mFlags = 0
 
+    // Declared before init: it is registered there.
+    private val lifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) = mClient.onStart()
+        override fun onResume(owner: LifecycleOwner) = mClient.onResume()
+        override fun onPause(owner: LifecycleOwner) = mClient.onPause()
+        override fun onStop(owner: LifecycleOwner) = mClient.onStop()
+        override fun onDestroy(owner: LifecycleOwner) {
+            owner.lifecycle.removeObserver(this)
+        }
+    }
+
     init {
         val prefs = PreferenceManager2.getInstance(mLauncher)
         val enableFeed = prefs.enableFeed.firstCached()
@@ -44,6 +57,11 @@ class OverlayCallbackImpl(private val mLauncher: LawnchairLauncher) :
             this,
             StaticInteger((if (enableFeed) 1 else 0) or 2 or 4 or 8),
         )
+        // Launcher3 can hold back the overlay lifecycle callbacks (mDeferOverlayCallbacks) and,
+        // e.g. when home is started by another recents provider, never release them. The feed
+        // client then never connects. Follow the activity lifecycle directly as well; the
+        // LauncherClient calls are idempotent, so the regular forwarded callbacks stay harmless.
+        mLauncher.lifecycle.addObserver(lifecycleObserver)
     }
 
     fun reconnect() {
