@@ -333,6 +333,8 @@ public class LauncherClient {
     }
 
     public final void exchangeConfig() {
+        Log.i("FEED", "exchangeConfig overlay=" + (mOverlay != null) + " api=" + apiVersion
+                + " flags=0x" + Integer.toHexString(mFlags) + " state=" + mActivityState);
         if (mOverlay != null) {
             try {
                 if (mOverlayCallback == null) {
@@ -473,6 +475,7 @@ public class LauncherClient {
     }
 
     void setServiceState(int serviceState) {
+        Log.i("FEED", "serviceState " + mServiceState + " -> " + serviceState);
         if (mServiceState != serviceState) {
             mServiceState = serviceState;
             mScrollCallback.onServiceStateChanged((serviceState & 1) != 0);

@@ -32,8 +32,11 @@ public class BaseClientService implements ServiceConnection {
             }
             mLastConnectAttempt = SystemClock.elapsedRealtime();
             try {
-                mConnected = mContext.bindService(LauncherClient.getIntent(mContext, useBridge),
-                        mBridge, mFlags);
+                android.content.Intent intent = LauncherClient.getIntent(mContext, useBridge);
+                mConnected = mContext.bindService(intent, mBridge, mFlags);
+                Log.i("FEED", "bind " + getClass().getSimpleName() + " useBridge=" + useBridge
+                        + " pkg=" + intent.getPackage() + " data=" + intent.getData()
+                        + " flags=0x" + Integer.toHexString(mFlags) + " -> " + mConnected);
                 if (!mConnected) {
                     // A failed bindService still has to be released.
                     safeUnbind();
@@ -71,12 +74,14 @@ public class BaseClientService implements ServiceConnection {
     /** The binding can never deliver a service again (provider updated, crashed, killed). */
     @Override
     public void onBindingDied(ComponentName name) {
+        Log.w("FEED", "onBindingDied " + getClass().getSimpleName() + " " + name);
         disconnect();
         onConnectionLost();
     }
 
     @Override
     public void onNullBinding(ComponentName name) {
+        Log.w("FEED", "onNullBinding " + getClass().getSimpleName() + " " + name);
         disconnect();
         onConnectionLost();
     }
