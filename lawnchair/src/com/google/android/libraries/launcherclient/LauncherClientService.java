@@ -32,13 +32,11 @@ public class LauncherClientService extends BaseClientService {
 
     @Override
     public void onServiceConnected(ComponentName name, IBinder service) {
-        android.util.Log.i("FEED", "onServiceConnected " + name + " binder=" + service);
         setClient(ILauncherOverlay.Stub.asInterface(service));
     }
 
     @Override
     public void onServiceDisconnected(ComponentName name) {
-        android.util.Log.w("FEED", "onServiceDisconnected " + name);
         setClient(null);
         cleanUp();
     }
